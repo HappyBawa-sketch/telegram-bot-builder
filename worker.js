@@ -2,34 +2,60 @@ const MASTER_TOKEN = "8836862379:AAFom2IkQsD9mNsGCO8xJwd3HoAe9TTy8-A";
 const MASTER_USERNAME = "MyFreeBotMakerbot";
 const MONETAG_ZONE_ID = "12393101";
 
-const AD_ACTIVATE_HTML = `<!DOCTYPE html>
+const MINI_APP_HTML = `<!DOCTYPE html>
 <html>
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Activate Your Bot</title>
+  <title>Free Bot Maker</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="//libtl.com/sdk.js" data-zone="${MONETAG_ZONE_ID}" data-sdk="show_${MONETAG_ZONE_ID}"></script>
   <style>
-    body { font-family: Arial, sans-serif; padding: 24px; background: #f4f4f9; text-align: center; }
-    .box { background: #fff; padding: 24px; border-radius: 14px; box-shadow: 0 2px 10px rgba(0,0,0,0.08); }
-    button { width: 100%; padding: 14px; border-radius: 10px; border: none; background: #0088cc; color: #fff; font-size: 16px; font-weight: bold; margin-top: 16px; }
+    body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; margin: 0; }
+    .box { background: #fff; padding: 22px; border-radius: 14px; box-shadow: 0 2px 10px rgba(0,0,0,0.08); text-align: center; }
+    input, textarea, button { width: 100%; box-sizing: border-box; margin-top: 12px; padding: 13px; border-radius: 10px; border: 1px solid #ddd; font-size: 15px; }
+    button { background: #0088cc; color: #fff; border: none; font-weight: bold; font-size: 16px; cursor: pointer; }
+    button:disabled { opacity: 0.6; }
+    .hidden { display: none; }
+    .left { text-align: left; }
+    .link-box { background: #eef7fc; padding: 12px; border-radius: 8px; word-break: break-all; font-weight: bold; color: #006699; margin-top: 12px; }
   </style>
 </head>
 <body>
-  <div class="box">
-    <h2>Launch Your Bot</h2>
-    <p>Watch a short ad to activate your custom bot link for free.</p>
-    <button id="btn">Watch Ad & Activate Bot</button>
+  <!-- STEP 1: AD GATE FIRST -->
+  <div id="ad-step" class="box">
+    <h2>Free Telegram Bot Maker</h2>
+    <p>Watch a quick ad first to unlock instant bot creation (no @BotFather needed).</p>
+    <button id="watch-btn">Watch Ad & Start</button>
+  </div>
+
+  <!-- STEP 2: BOT BUILDER FORM (UNLOCKED AFTER AD) -->
+  <div id="builder-step" class="box left hidden">
+    <h2>Create Your Bot</h2>
+    <label><b>1. Bot Name</b></label>
+    <input id="botName" placeholder="e.g. Deals & Offers Bot" />
+    <label style="display:block; margin-top:14px;"><b>2. Welcome Message</b></label>
+    <textarea id="welcomeMsg" rows="4" placeholder="Welcome! Here are today's updates..."></textarea>
+    <button id="create-btn">Create Live Bot</button>
+  </div>
+
+  <!-- STEP 3: LIVE BOT LINK -->
+  <div id="done-step" class="box hidden">
+    <h2>Your Bot is LIVE!</h2>
+    <p>Share your new bot link anywhere:</p>
+    <div id="bot-link" class="link-box"></div>
+    <button id="copy-btn">Copy Bot Link</button>
+    <button id="another-btn" style="background:#555;">Create Another Bot</button>
   </div>
 
   <script>
     const tg = window.Telegram.WebApp;
     tg.ready();
-    const params = new URLSearchParams(window.location.search);
-    const chatId = params.get("cid");
+    tg.expand();
 
-    document.getElementById("btn").onclick = async () => {
-      const btn = document.getElementById("btn");
+    const userId = tg.initDataUnsafe?.user?.id || "";
+
+    async function triggerAd() {
+      const btn = document.getElementById("watch-btn");
       btn.disabled = true;
       btn.innerText = "Loading Ad...";
 
@@ -41,21 +67,63 @@ const AD_ACTIVATE_HTML = `<!DOCTYPE html>
         console.log("Ad skipped or no fill:", e);
       }
 
-      btn.innerText = "Activating Bot...";
-      const res = await fetch("/api/activate", {
+      document.getElementById("ad-step").classList.add("hidden");
+      document.getElementById("builder-step").classList.remove("hidden");
+    }
+
+    // Automatically attempt ad shortly after SDK loads, plus manual button fallback
+    window.addEventListener("load", () => {
+      setTimeout(() => {
+        if (typeof window["show_${MONETAG_ZONE_ID}"] === "function") {
+          triggerAd();
+        }
+      }, 800);
+    });
+
+    document.getElementById("watch-btn").onclick = triggerAd;
+
+    document.getElementById("create-btn").onclick = async () => {
+      const botName = document.getElementById("botName").value.trim();
+      const welcomeMsg = document.getElementById("welcomeMsg").value.trim();
+      if (!botName || !welcomeMsg) return tg.showAlert("Please enter both a Bot Name and Welcome Message!");
+
+      const btn = document.getElementById("create-btn");
+      btn.disabled = true;
+      btn.innerText = "Creating Bot...";
+
+      const res = await fetch("/api/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chatId })
+        body: JSON.stringify({ userId, botName, welcomeMsg })
       });
       const data = await res.json();
 
+      btn.disabled = false;
+      btn.innerText = "Create Live Bot";
+
       if (data.ok) {
-        tg.showAlert("Your bot is LIVE! Check your chat for your shareable link.", () => tg.close());
+        document.getElementById("builder-step").classList.add("hidden");
+        document.getElementById("done-step").classList.remove("hidden");
+        document.getElementById("bot-link").innerText = data.botLink;
       } else {
-        btn.disabled = false;
-        btn.innerText = "Watch Ad & Activate Bot";
         tg.showAlert("Error: " + data.error);
       }
+    };
+
+    document.getElementById("copy-btn").onclick = () => {
+      const link = document.getElementById("bot-link").innerText;
+      navigator.clipboard?.writeText(link);
+      tg.showAlert("Link copied!");
+    };
+
+    document.getElementById("another-btn").onclick = () => {
+      document.getElementById("botName").value = "";
+      document.getElementById("welcomeMsg").value = "";
+      document.getElementById("done-step").classList.add("hidden");
+      document.getElementById("ad-step").classList.remove("hidden");
+      const watchBtn = document.getElementById("watch-btn");
+      watchBtn.disabled = false;
+      watchBtn.innerText = "Watch Ad & Start";
     };
   </script>
 </body>
@@ -65,9 +133,9 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // 1. Mini App Ad Activation Screen
-    if (url.pathname === "/activate" && request.method === "GET") {
-      return new Response(AD_ACTIVATE_HTML, {
+    // 1. Serve Ad-First Mini App on BOTH "/" and "/activate"
+    if ((url.pathname === "/" || url.pathname === "/activate") && request.method === "GET") {
+      return new Response(MINI_APP_HTML, {
         headers: { "Content-Type": "text/html; charset=UTF-8" },
       });
     }
@@ -80,14 +148,17 @@ export default {
       const text = msg?.text?.trim();
       if (!chatId || !text) return new Response("OK");
 
-      // Handle visitors opening a user-created bot deep link: /start bot_XXXXXX
+      // Visitor opening a created bot link: /start bot_XXXXXX
       if (text.startsWith("/start bot_")) {
         const botId = text.replace("/start ", "").trim();
         const rawBot = await env.BOTS.get(`subbot:${botId}`);
         if (!rawBot) {
           await tg(MASTER_TOKEN, "sendMessage", {
             chat_id: chatId,
-            text: "This bot link does not exist or has expired.\n\nSend /newbot to create your own free bot!",
+            text: "This bot link does not exist or has expired.",
+            reply_markup: {
+              inline_keyboard: [[{ text: "Create Your Own Free Bot", web_app: { url: url.origin } }]],
+            },
           });
           return new Response("OK");
         }
@@ -97,24 +168,8 @@ export default {
           chat_id: chatId,
           text: `🤖 ${bot.botName}\n\n${bot.welcomeMsg}`,
           reply_markup: {
-            inline_keyboard: [
-              [{ text: "Create Your Own Free Bot", url: `https://t.me/${MASTER_USERNAME}?start=create` }],
-            ],
+            inline_keyboard: [[{ text: "Create Your Own Free Bot", web_app: { url: url.origin } }]],
           },
-        });
-        return new Response("OK");
-      }
-
-      const stateKey = `draft:${chatId}`;
-      const rawDraft = await env.BOTS.get(stateKey);
-      const draft = rawDraft ? JSON.parse(rawDraft) : null;
-
-      // Start creating a new bot
-      if (text === "/start" || text === "/start create" || text === "/newbot") {
-        await env.BOTS.put(stateKey, JSON.stringify({ step: "WAIT_NAME" }));
-        await tg(MASTER_TOKEN, "sendMessage", {
-          chat_id: chatId,
-          text: "Welcome to @MyFreeBotMakerbot! Create your own bot in 10 seconds—no @BotFather needed.\n\nStep 1: Send the Name of your new bot:",
         });
         return new Response("OK");
       }
@@ -126,7 +181,10 @@ export default {
         if (bots.length === 0) {
           await tg(MASTER_TOKEN, "sendMessage", {
             chat_id: chatId,
-            text: "You haven't created any bots yet. Send /newbot to create one!",
+            text: "You haven't created any bots yet! Tap below to create one in 10 seconds:",
+            reply_markup: {
+              inline_keyboard: [[{ text: "Create Free Bot", web_app: { url: url.origin } }]],
+            },
           });
         } else {
           const lines = bots.map((b, i) => `${i + 1}. ${b.botName}\nhttps://t.me/${MASTER_USERNAME}?start=${b.botId}`);
@@ -138,61 +196,41 @@ export default {
         return new Response("OK");
       }
 
-      // Step 1: Save Bot Name and ask for Welcome Message
-      if (draft?.step === "WAIT_NAME") {
-        await env.BOTS.put(stateKey, JSON.stringify({ step: "WAIT_MSG", botName: text }));
-        await tg(MASTER_TOKEN, "sendMessage", {
-          chat_id: chatId,
-          text: `Bot Name set to "${text}"!\n\nStep 2: Now send the Welcome Message visitors will see when they open your bot:`,
-        });
-        return new Response("OK");
-      }
-
-      // Step 2: Save Welcome Message and show Watch Ad button
-      if (draft?.step === "WAIT_MSG") {
-        await env.BOTS.put(stateKey, JSON.stringify({ ...draft, step: "READY", welcomeMsg: text }));
-        await tg(MASTER_TOKEN, "sendMessage", {
-          chat_id: chatId,
-          text: `Your bot "${draft.botName}" is ready!\n\nTap below to watch a short ad and get your live shareable bot link:`,
-          reply_markup: {
-            inline_keyboard: [
-              [{ text: "Watch Ad & Activate Bot", web_app: { url: `${url.origin}/activate?cid=${chatId}` } }],
-            ],
-          },
-        });
-        return new Response("OK");
-      }
-
+      // Default /start or /newbot -> Opens the Ad-First Bot Builder immediately
       await tg(MASTER_TOKEN, "sendMessage", {
         chat_id: chatId,
-        text: "Commands:\n/newbot - Create a new bot\n/mybots - View your created bots",
+        text: "Welcome to @MyFreeBotMakerbot!\n\nCreate your own Telegram bot in 10 seconds—no @BotFather needed. Tap below to begin:",
+        reply_markup: {
+          inline_keyboard: [[{ text: "Create Free Bot", web_app: { url: url.origin } }]],
+        },
       });
       return new Response("OK");
     }
 
-    // 3. Finalize & Issue Instant Bot Link After Ad
-    if (url.pathname === "/api/activate" && request.method === "POST") {
-      const { chatId } = await request.json();
-      const stateKey = `draft:${chatId}`;
-      const rawDraft = await env.BOTS.get(stateKey);
-      if (!rawDraft) return Response.json({ ok: false, error: "Session expired. Send /newbot in chat." });
+    // 3. Create & Save Bot Immediately
+    if (url.pathname === "/api/create" && request.method === "POST") {
+      const { userId, botName, welcomeMsg } = await request.json();
+      if (!botName || !welcomeMsg) {
+        return Response.json({ ok: false, error: "Bot name and welcome message are required." });
+      }
 
-      const { botName, welcomeMsg } = JSON.parse(rawDraft);
       const botId = "bot_" + Math.random().toString(36).substring(2, 9);
       const botLink = `https://t.me/${MASTER_USERNAME}?start=${botId}`;
 
-      await env.BOTS.put(`subbot:${botId}`, JSON.stringify({ ownerId: chatId, botName, welcomeMsg }));
+      await env.BOTS.put(`subbot:${botId}`, JSON.stringify({ ownerId: userId, botName, welcomeMsg }));
 
-      const listRaw = await env.BOTS.get(`userbots:${chatId}`);
-      const bots = listRaw ? JSON.parse(listRaw) : [];
-      bots.push({ botId, botName });
-      await env.BOTS.put(`userbots:${chatId}`, JSON.stringify(bots));
-      await env.BOTS.delete(stateKey);
+      if (userId) {
+        const listRaw = await env.BOTS.get(`userbots:${userId}`);
+        const bots = listRaw ? JSON.parse(listRaw) : [];
+        bots.push({ botId, botName });
+        await env.BOTS.put(`userbots:${userId}`, JSON.stringify(bots));
 
-      await tg(MASTER_TOKEN, "sendMessage", {
-        chat_id: chatId,
-        text: `🎉 Your bot "${botName}" is LIVE!\n\nShare this link with anyone:\n${botLink}\n\nSend /mybots anytime to see all your bots.`,
-      });
+        await tg(MASTER_TOKEN, "sendMessage", {
+          chat_id: userId,
+          text: `🎉 Your bot "${botName}" is LIVE!\n\nShare this link with anyone:\n${botLink}`,
+        });
+      }
+
       return Response.json({ ok: true, botLink });
     }
 
