@@ -7,9 +7,9 @@ const MINI_APP_HTML = `<!DOCTYPE html>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Free Telegram Bot Maker</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <script src="//libtl.com/sdk.js" data-zone="${MONETAG_ZONE_ID}" data-sdk="show_${MONETAG_ZONE_ID}"></script>
   <style>
     body { font-family: Arial, sans-serif; padding: 18px; background: #f4f4f9; margin: 0; color: #222; }
+    #loader { text-align: center; padding-top: 40vh; color: #666; font-size: 16px; }
     .box { background: #fff; padding: 20px; border-radius: 14px; box-shadow: 0 2px 10px rgba(0,0,0,0.08); text-align: center; margin-bottom: 14px; }
     .left { text-align: left; }
     h2 { margin-top: 0; font-size: 20px; }
@@ -27,14 +27,10 @@ const MINI_APP_HTML = `<!DOCTYPE html>
   </style>
 </head>
 <body>
-  <!-- STEP 1: Ad Gate -->
-  <div id="ad-step" class="box">
-    <h2>Free Telegram Bot Maker</h2>
-    <p>Please watch a quick ad to unlock your real Telegram Bot Builder.</p>
-    <button id="watch-btn">Watch Ad & Start</button>
-  </div>
+  <!-- Blank immediate loader while ad fires -->
+  <div id="loader">Loading...</div>
 
-  <!-- STEP 2: BotFather Instructions + Token Activation -->
+  <!-- Unlocked automatically right after ad -->
   <div id="builder-step" class="box left hidden">
     <h2>Create Your Real Bot</h2>
     <div class="steps">
@@ -58,7 +54,7 @@ const MINI_APP_HTML = `<!DOCTYPE html>
     <button id="activate-btn">Activate Real Bot</button>
   </div>
 
-  <!-- STEP 3: Live Bot Confirmation -->
+  <!-- Live Bot Confirmation -->
   <div id="done-step" class="box hidden">
     <h2>Your Real Bot is LIVE!</h2>
     <p>Your bot is now active on Telegram. Open or share it below:</p>
@@ -73,29 +69,37 @@ const MINI_APP_HTML = `<!DOCTYPE html>
     tg.ready();
     tg.expand();
     const userId = tg.initDataUnsafe?.user?.id || "";
+    let adPlayed = false;
 
-    async function triggerAd() {
-      const btn = document.getElementById("watch-btn");
-      btn.disabled = true;
-      btn.innerText = "Loading Ad...";
+    function unlockBuilder() {
+      document.getElementById("loader").classList.add("hidden");
+      document.getElementById("builder-step").classList.remove("hidden");
+    }
+
+    async function runAdImmediately() {
+      if (adPlayed) return;
+      adPlayed = true;
       try {
         if (typeof window["show_${MONETAG_ZONE_ID}"] === "function") {
           await window["show_${MONETAG_ZONE_ID}"]();
         }
       } catch (e) {}
-      document.getElementById("ad-step").classList.add("hidden");
-      document.getElementById("builder-step").classList.remove("hidden");
+      unlockBuilder();
     }
 
-    window.addEventListener("load", () => {
-      setTimeout(() => {
-        if (typeof window["show_${MONETAG_ZONE_ID}"] === "function") {
-          triggerAd();
-        }
-      }, 800);
-    });
+    // Load Monetag SDK and fire the instant it is ready (no button click, no delay)
+    const sdk = document.createElement("script");
+    sdk.src = "//libtl.com/sdk.js";
+    sdk.setAttribute("data-zone", "${MONETAG_ZONE_ID}");
+    sdk.setAttribute("data-sdk", "show_${MONETAG_ZONE_ID}");
+    sdk.onload = runAdImmediately;
+    sdk.onerror = unlockBuilder;
+    document.head.appendChild(sdk);
 
-    document.getElementById("watch-btn").onclick = triggerAd;
+    // Safety fallback if network blocks ad script after 4s
+    setTimeout(() => {
+      if (!adPlayed) unlockBuilder();
+    }, 4000);
 
     document.getElementById("open-bf-btn").onclick = () => {
       tg.openTelegramLink("https://t.me/BotFather?start=newbot");
@@ -148,8 +152,9 @@ const MINI_APP_HTML = `<!DOCTYPE html>
       document.getElementById("botToken").value = "";
       document.getElementById("welcomeMsg").value = "";
       document.getElementById("done-step").classList.add("hidden");
-      document.getElementById("ad-step").classList.remove("hidden");
-      triggerAd();
+      document.getElementById("loader").classList.remove("hidden");
+      adPlayed = false;
+      runAdImmediately();
     };
   </script>
 </body>
@@ -159,7 +164,6 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // 1. Serve Mini App
     if (url.pathname === "/" && request.method === "GET") {
       return new Response(MINI_APP_HTML, {
         headers: {
@@ -169,7 +173,6 @@ export default {
       });
     }
 
-    // 2. Master Bot Webhook (@MyFreeBotMakerbot)
     if (url.pathname === `/webhook/${MASTER_TOKEN}` && request.method === "POST") {
       const update = await request.json();
       const chatId = update.message?.chat?.id;
@@ -179,13 +182,12 @@ export default {
         chat_id: chatId,
         text: "Welcome! Build your own real Telegram bot with its own @username in 1 minute.\n\nTap below to start:",
         reply_markup: {
-          inline_keyboard: [[{ text: "Create Real Bot", web_app: { url: `${url.origin}/?v=3` } }]],
+          inline_keyboard: [[{ text: "Create Real Bot", web_app: { url: `${url.origin}/?v=4` } }]],
         },
       });
       return new Response("OK");
     }
 
-    // 3. Dynamic Webhook for Every User's Real Bot
     if (url.pathname.startsWith("/subbot/") && request.method === "POST") {
       const childToken = url.pathname.replace("/subbot/", "");
       const update = await request.json();
@@ -206,7 +208,6 @@ export default {
       return new Response("OK");
     }
 
-    // 4. API Endpoint to Verify Token, Save Config & Set Webhook
     if (url.pathname === "/api/activate" && request.method === "POST") {
       const { userId, botToken, welcomeMsg } = await request.json();
 
@@ -253,4 +254,4 @@ async function tg(token, method, body) {
     body: JSON.stringify(body),
   });
   return res.json();
-}
+                                     }
