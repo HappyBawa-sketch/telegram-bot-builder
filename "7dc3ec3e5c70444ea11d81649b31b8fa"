@@ -1,0 +1,11 @@
+{
+  "name": "purple-tree-5633botbuilder",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "kv_namespaces": [
+    {
+      "binding": "BOTS",
+      "id": "PASTE_YOUR_BOTS_KV_ID_HERE"
+    }
+  ]
+}
